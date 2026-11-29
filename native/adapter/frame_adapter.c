@@ -183,6 +183,8 @@ static int runtime_has_detached_controllers;  // the runtime has XR_META_detache
 static int layer_debug;      // diagnostics: layers, swapchains, session states, spaces, aim/grip, refresh rates
 static int input_diag;       // diagnostics: controller profiles, bindings, missing functions, failing input calls
 static int stable_local;     // keep every LOCAL space the app creates on the session-start origin
+static float floor_offset;   // raise floor-level spaces (STAGE, LOCAL_FLOOR) by this many metres
+
 static int focus_hold = 1;   // hide brief focus dips once the session has been focused for a while
 static float focus_hold_ms = 5000;  // longest focus dip focus_hold hides
 static float haptic_scale = 1.0f;   // vibration strength (0-1), all vibration types (xrApplyHapticFeedback)
@@ -209,7 +211,7 @@ static void read_settings(const char *path) {
     while (fgets(line, sizeof(line), f)) {
         headset_model_setting(line);
         quest_buttons_setting(line);
-        if (sscanf(line, "scale=%f", &value) == 1 && value >= 0.5f && value <= 2.0f) scale = value;
+        if (sscanf(line, "scale=%f", &value) == 1 && value >= 0.1f && value <= 2.0f) scale = value;
         if (sscanf(line, "foveation_fix=%f", &value) == 1) foveation_fix = value != 0;
         if (sscanf(line, "foveation_storage_fix=%f", &value) == 1) foveation_storage_fix = value != 0;
         if (sscanf(line, "foveation_eye=%f", &value) == 1) foveation_eye = value != 0;
@@ -269,6 +271,7 @@ static void read_settings(const char *path) {
         if (sscanf(line, "proximity_emul=%f", &value) == 1 && value >= 0 && value <= 2) proximity_emul = (int)value;
         if (sscanf(line, "sync_guard=%f", &value) == 1) sync_guard = value != 0;
         if (sscanf(line, "stable_local=%f", &value) == 1) stable_local = value != 0;
+        if (sscanf(line, "floor_offset=%f", &value) == 1 && value >= -2.0f && value <= 2.0f) floor_offset = value;
         if (sscanf(line, "focus_hold=%f", &value) == 1) focus_hold = value != 0;
         if (sscanf(line, "focus_hold_ms=%f", &value) == 1 && value >= 100 && value <= 5000) focus_hold_ms = value;
         if (sscanf(line, "haptic_scale=%f", &value) == 1 && value >= 0 && value <= 1) haptic_scale = value;
@@ -652,6 +655,21 @@ static XRAPI_ATTR XrResult XRAPI_CALL fixed_recommended_resolution(XrSession ses
     PFN_xrGetRecommendedLayerResolutionMETA fn = (PFN_xrGetRecommendedLayerResolutionMETA)
         lookup(active_instance, "xrGetRecommendedLayerResolutionMETA");
     if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
+    // FramePort's render scale must reach games that choose their eye size through
+    // XR_META_recommended_layer_resolution (Beat Saber), not only through the view config.
+    if (scale < 0.999f && runtime_eye_width >= 64 && runtime_eye_height >= 64) {
+        XrExtent2Di scaled = {
+            (int32_t)((float)runtime_eye_width * scale + 0.5f),
+            (int32_t)((float)runtime_eye_height * scale + 0.5f),
+        };
+        static unsigned scaled_logged;
+        if (scaled_logged++ < 5) LOG("scale: recommended layer %dx%d -> %dx%d (runtime %ux%u)",
+            runtime_eye_width, runtime_eye_height, scaled.width, scaled.height,
+            runtime_eye_width, runtime_eye_height);
+        out->recommendedImageDimensions = scaled;
+        out->isValid = XR_TRUE;
+        return XR_SUCCESS;
+    }
     XrExtent2Di full;
     const char *from = "layer";
     if (!fixed_layer_size(info->layer, &full)) {
@@ -1747,6 +1765,15 @@ XRAPI_ATTR XrResult XRAPI_CALL xrCreateReferenceSpace(XrSession session, const X
     PFN_xrCreateReferenceSpace fn = (PFN_xrCreateReferenceSpace)lookup(active_instance, "xrCreateReferenceSpace");
     if (!fn) return XR_ERROR_FUNCTION_UNSUPPORTED;
     XrReferenceSpaceCreateInfo fixed;
+    if (floor_offset != 0.0f && info &&
+        (info->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_STAGE ||
+         info->referenceSpaceType == (XrReferenceSpaceType)1000426000 /* LOCAL_FLOOR_EXT */ ||
+         info->referenceSpaceType == (XrReferenceSpaceType)1000043001 /* OCULUS floor */)) {
+        fixed = *info;
+        fixed.poseInReferenceSpace.position.y += floor_offset;
+        info = &fixed;
+        LOG("floor_offset: raising reference space type=%d by %.3f m", fixed.referenceSpaceType, floor_offset);
+    }
     if (stable_local && info && info->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {
         fixed = *info;
         fixed.poseInReferenceSpace = stable_local_pose(session, info->poseInReferenceSpace);
@@ -2661,7 +2688,7 @@ static XRAPI_ATTR XrResult XRAPI_CALL shim_poll_event(XrInstance instance, XrEve
 __attribute__((visibility("default"))) PFN_xrVoidFunction framebridge_extension_proc(const char *name) {
     pthread_once(&init_once, initialize);
     if (!name) return NULL;
-    if (fixed_resolution && !strcmp(name, "xrGetRecommendedLayerResolutionMETA"))
+    if ((fixed_resolution || scale < 0.999f) && !strcmp(name, "xrGetRecommendedLayerResolutionMETA"))
         return (PFN_xrVoidFunction)fixed_recommended_resolution;
     if (!strcmp(name, "framebridge_hide_fb_foveation"))
         return (PFN_xrVoidFunction)framebridge_hide_fb_foveation;
@@ -2728,7 +2755,7 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetInstanceProcAddr(XrInstance instance, const 
         *function = (PFN_xrVoidFunction)fb_hide_update_swapchain;
         return XR_SUCCESS;
     }
-    if (fixed_resolution && !strcmp(name, "xrGetRecommendedLayerResolutionMETA")) {
+    if ((fixed_resolution || scale < 0.999f) && !strcmp(name, "xrGetRecommendedLayerResolutionMETA")) {
         *function = (PFN_xrVoidFunction)fixed_recommended_resolution;
         return XR_SUCCESS;
     }

@@ -4843,7 +4843,7 @@ def settings_scale(base):
                     value = float(v)
                 except ValueError:
                     continue
-                if 0.5 <= value <= 2.0:
+                if 0.25 <= value <= 2.0:
                     scale = value
     except OSError:
         pass
@@ -4869,7 +4869,7 @@ def runtime_eye_size(base):
                 scale = float(scales[-1])
             except ValueError:
                 continue
-            if 0.5 <= scale <= 2.0:
+            if 0.25 <= scale <= 2.0:
                 return int(int(sized[-1][0]) / scale + 0.5), int(int(sized[-1][1]) / scale + 0.5)
     return None
 

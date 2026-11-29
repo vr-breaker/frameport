@@ -1225,7 +1225,7 @@
  "Moves where the pointer starts, forward or back.": "",
  "Moves where the pointing ray starts forward (+) or back (−).": "",
  "mpv window": "",
- "Multiplies the recommended eye-buffer width and height (0.5–2.0). 1.5 ≈ 2.25× pixels.": "",
+ "Multiplies the recommended eye-buffer width and height (0.25–2.0). 1.5 ≈ 2.25× pixels.": "",
  "Must be at least the video's own frame rate.": "",
  "Name": "",
  "Name and artwork": "",

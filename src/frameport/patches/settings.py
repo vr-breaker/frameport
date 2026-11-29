@@ -23,7 +23,7 @@ SETTINGS = [
      "from lowering the picture or moving Valve foveation off-centre / leaving a coarse white edge line. May "
      "increase GPU load. Needs a rebuild."),
     ("scale", "float", 1.0, "Resolution scale",
-     "Multiplies the recommended eye-buffer width and height (0.5–2.0). 1.5 ≈ 2.25× pixels."),
+     "Multiplies the recommended eye-buffer width and height (0.25–2.0). 1.5 ≈ 2.25× pixels."),
     ("foveation_fix", "int", 1, "Hide Quest foveation", "Hides Quest foveation extensions the Frame runtime lacks."),
     ("snapshot", "int", 0, "Eye-image snapshots (diagnostics)",
      "Every N seconds, saves the left-eye image the game submits (a quarter of its size) as fb_snap_0-7.ppm in the "
@@ -406,7 +406,7 @@ UI: dict[str, dict] = {
     "scale": dict(group="picture", level="common", label="Render resolution (supersampling)",
                   help="Changes the game's render resolution. Higher is sharper but slower; 1.0× is the game's own "
                        "resolution.",
-                  control=("slider", 0.5, 2.0, 0.1, "{:.1f}×")),
+                  control=("slider", 0.25, 2.0, 0.05, "{:.2f}×")),
     "refresh_rate": dict(group="picture", level="common", label="Refresh rate",
                          help="How often the picture updates. Higher is smoother if the game can keep up.",
                          control=("choice", REFRESH_CHOICES)),
